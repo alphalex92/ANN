@@ -176,13 +176,18 @@ def tabelle(zeilen, protokoll=print):
         protokoll(f"  {name:<34}" + "".join(f"{fmt.format(werte[k]):>23}" for k, _, fmt in spalten(werte)))
 
 
-def experiment_daten(n, leer_basis, anzahl_wach, anzahl_test, seed=0, prozesse=4):
-    """Drei frische Rätselmengen: zum Erleben (schwer), zum Testen (schwer) und zum Testen (leicht)."""
-    leer_max = {6: 28, 9: 58}[n]
+def experiment_daten(n, leer_basis, anzahl_wach, anzahl_test, seed=0, prozesse=4, maximal=False):
+    """Drei frische Rätselmengen: zum Erleben (schwer), zum Testen (schwer) und zum Testen (leicht).
+
+    Mit `maximal` sind die schweren Rätsel so leer wie möglich: Der Erzeuger entfernt Ziffern, bis
+    keine weitere mehr fehlen darf, ohne dass das Rätsel mehrdeutig wird.
+    """
+    leer_max = n * n if maximal else {6: 28, 9: 58}[n]
+    leer_min = leer_max if maximal else leer_basis + 1
     wach_daten = datensatz(anzahl_wach, np.random.default_rng(seed + 2_000_000), n=n,
-                           leer_min=leer_basis + 1, leer_max=leer_max, prozesse=prozesse)
+                           leer_min=leer_min, leer_max=leer_max, prozesse=prozesse)
     schwer = datensatz(anzahl_test, np.random.default_rng(seed + 3_000_000), n=n,
-                       leer_min=leer_basis + 1, leer_max=leer_max, prozesse=prozesse)
+                       leer_min=leer_min, leer_max=leer_max, prozesse=prozesse)
     leicht = datensatz(anzahl_test, np.random.default_rng(seed + 4_000_000), n=n,
                        leer_max=leer_basis, prozesse=prozesse)
     return wach_daten, schwer, leicht

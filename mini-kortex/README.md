@@ -687,6 +687,67 @@ Tiefe 10+ und Probier-Rätsel: reines Nachdenken, 32 Schritte, ohne Werkzeug und
   um sie zu untersuchen, braucht ein Attention-Modell schwerere Aufgaben als 9×9-Sudoku. Der TRM-Befund,
   dass der Mixer auf Sudoku besser abschneidet, bestätigt sich hier nicht. TRM trainierte allerdings
   auf nur 1000 Rätseln, hier sind es gut 30.000.
+  Die Wiederholung aller Versuche mit Attention steht im nächsten Abschnitt.
+
+## Ergebnisse: der Attention-Denkkern in allen Versuchen
+
+Die Versuche der letzten Abschnitte noch einmal mit dem Attention-Denkkern (d=128, 16 Schritte, 6000
+Läufe, Seed 0). Zum Vergleich der Mixer d128/16, ebenfalls Seed 0, falls nicht anders angegeben.
+Agent: bis 32 Schritte mit Metakognition und Regelprüfer.
+
+| Versuch | Mixer | Attention |
+|---|---:|---:|
+| Schwere Rätsel (47–58 leer), vor dem ersten Schlaf → nach Nacht 3 | 71,5 → 92,6 % | 99,2 → 99,8 % |
+| Diagonalregel, selbst mit Replay: diagonal / klassisch | 98,1 / 99,5 % (drei Seeds) | **71,1** / 99,8 % |
+| Versetzte Kästen, Lehrer mit Replay: versetzt / klassisch | 91,6 / 93,5 % | 91,1 / 97,3 % |
+| Versetzte Kästen, selbst | 0 % | 0 % |
+| Visuell, gutes Auge, Arbeitsraum + Gegenprobe: richtig (falsch geprüft) | 94,7 % (1,0 %) | 96,5 % (0,8 %) |
+
+**Schwerere Aufgaben: so leer wie möglich.** Für das Attention-Modell sind die bisherigen schweren
+Rätsel zu leicht. `konsolidieren --maximal` erzeugt Rätsel, aus denen der Erzeuger so lange Ziffern
+entfernt, bis keine weitere mehr fehlen darf. Sie haben im Schnitt 56,7 leere Felder (51–61), gut die
+Hälfte lässt sich nur mit Probieren lösen. Agent auf 1000 solchen Testrätseln:
+
+| Modell | vorher | Nacht 3, tagsüber nachdenken | Nacht 3, tagsüber probieren |
+|---|---:|---:|---:|
+| Mixer | 24,5 % | 85,3 % | **87,2 %** |
+| Attention | 97,2 % | 99,7 % | 99,8 % |
+
+- **Für den Mixer lohnt sich der Schlaf hier am meisten:** von 24,5 auf 85 % in drei Nächten,
+  ohne eine einzige Lösung von außen.
+- **Hier hilft auch Probieren im Schlaf**, anders als auf den leichteren Rätseln. Am ersten Tag findet
+  der Mixer mit Probieren 730 statt 237 Lösungen zum Üben. Bei den Rätseln, die Probieren verlangen,
+  steht er nach drei Nächten bei 79,5 statt 76,2 %. Der Vorsprung bleibt mit knapp 2 Punkten klein,
+  weil der Mixer schon nach Nacht 1 die meisten Rätsel selbst löst.
+- **Das Attention-Modell löst auch diese Rätsel fast alle.** Wirklich schwerere Aufgaben bräuchten
+  ein größeres Feld (16×16) oder echte Minimalrätsel mit 17 Vorgaben.
+
+**Die Überraschung: Attention lernt die Diagonalregel langsam.** Der Mixer kommt mit Replay in drei
+Nächten auf 98 %, Attention bleibt bei 71 %, sogar mit Lehrer (72,7 %). Drei Nachversuche:
+
+| Bedingung (Agent, diagonal / klassisch) | 300 Läufe pro Nacht | mit Regel-Hinweis | 1000 Läufe pro Nacht |
+|---|---:|---:|---:|
+| vorher | 68,8 / 100 % | 68,8 / 100 % | 68,8 / 100 % |
+| selbst, mit Replay | 71,1 / 99,8 % | 73,3 / 99,6 % | **85,1 / 99,9 %** |
+| selbst, ohne Replay | 85,3 / 77,9 % | 86,5 / 68,2 % | 98,9 / 12,4 % |
+| Lehrer, mit Replay | 72,7 / 99,9 % | 75,7 / 99,8 % | 88,9 / 99,7 % |
+| Lehrer, ohne Replay | 89,1 / 50,7 % | 91,0 / 39,7 % | 99,1 / 12,8 % |
+
+- **Es liegt an der Übungszeit, nicht am Erkennen der Regel.** Der Hinweis, welche Regel gilt, bringt
+  2–3 Punkte. Mehr Läufe pro Nacht bringen 14. Mit 1000 Läufen steigt das Selbstlernen mit Replay
+  jeden Tag weiter (70, 73, 79 % selbst gelöst) und hat das Ende noch nicht erreicht.
+- **Eine mögliche Erklärung:** Im Mixer ist das Mischen der Felder eine feste Tabelle über die
+  Positionen. Die Diagonalen sind darin nur ein paar neue Einträge. Attention muss die neue Beziehung
+  über die Positions-Einbettung in die Abfragen und Schlüssel lernen. Das ist schwerer, passt aber
+  dazu, dass Attention schon im ersten Training etwa 1000 Läufe bei null bleibt.
+- **Bei den versetzten Kästen sieht man das nicht**, mit Lehrer lernt Attention dort so schnell wie
+  der Mixer. Der Unterschied: Dort geht kein Rätsel nach der alten Regel auf, es gibt keine bequeme
+  falsche Antwort. Beim
+  Diagonal-Sudoku löst das Modell 22 % der neuen Rätsel weiter nach der alten Regel und muss diese
+  bequeme Antwort erst verlernen.
+- **Ohne Replay vergisst Attention genauso** wie der Mixer: Nach 1000 Läufen pro Nacht bleiben 12 %
+  der klassischen Rätsel.
+- Wie immer: keine falsche Lösung mit Prüfsiegel.
 
 ## Ergebnisse 6×6
 
@@ -712,9 +773,11 @@ und offene Fragen stehen in [ARCHITEKTUR.md](ARCHITEKTUR.md).
 Die Ideen der letzten Runde (Vergessen ohne alte Daten, unfreundliche Regel, dem Auge misstrauen,
 Probieren im Schlaf, tiefer üben, Schwelle, Attention) sind oben ausgewertet. Was sich daraus ergibt:
 
-- **Den Attention-Denkkern überall einsetzen** (6000 Läufe): Konsolidierung, neue Regeln und visuelles Sudoku mit
-  dem stärkeren Modell wiederholen. Bleibt dann für Schlaf und Probieren noch etwas zu tun, oder
-  braucht es schwerere Aufgaben? Und warum bleibt das Training so lange bei null?
+- **Schwerere Aufgaben für Attention**: 16×16-Sudoku oder echte Minimalrätsel mit 17 Vorgaben. Erst
+  dann lässt sich prüfen, was Schlaf, Probieren und Gegenprobe einem starken Denkkern noch bringen.
+- **Warum lernt Attention so langsam?** Etwa 1000 Läufe bei null im ersten Training und eine
+  langsame Diagonalregel. Hilft eine höhere Lernrate im Schlaf, eine andere Positions-Einbettung oder
+  eine feste Mischung nach Zeilen, Spalten und Kästen als Startpunkt (Mixer und Attention zusammen)?
 - **Zwei Regeln mit Replay**: Bei den versetzten Kästen hängen beide Regeln bei etwa 92 %, auch mit
   Hinweis. Mehr Nächte, mehr Läufe pro Nacht oder ein breiteres Modell würden zeigen, ob es an der
   Übungszeit oder an der Kapazität liegt.

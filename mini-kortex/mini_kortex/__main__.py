@@ -155,11 +155,14 @@ def befehl_konsolidieren(args):
     print(f"Modell wurde auf Rätseln mit höchstens {leer_basis} leeren Feldern trainiert. "
           f"Im Schlaf: {schritte} Denkschritte pro Rätsel.")
     print(f"Erzeuge Rätsel: {args.anzahl_wach} zum Erleben (schwerer), je {args.anzahl_test} zum Testen …")
-    wach_daten, schwer, leicht = experiment_daten(n, leer_basis, args.anzahl_wach, args.anzahl_test)
+    wach_daten, schwer, leicht = experiment_daten(n, leer_basis, args.anzahl_wach, args.anzahl_test,
+                                                  maximal=args.maximal)
     (tr_r, tr_l, _), _ = daten_laden(n, 40_000, 0)
     auswahl = (tr_r == 0).sum(1) <= leer_basis
     alte = (tr_r[auswahl], tr_l[auswahl])
-    print(f"Testmengen: schwer = mehr als {leer_basis} leere Felder, leicht = höchstens {leer_basis}.")
+    schwer_text = (f"so leer wie möglich (Ø {(schwer[0] == 0).sum(1).mean():.1f} leere Felder)" if args.maximal
+                   else f"mehr als {leer_basis} leere Felder")
+    print(f"Testmengen: schwer = {schwer_text}, leicht = höchstens {leer_basis}.")
     if args.lehrer:
         print("Lehrer-Modus: nachts alle erlebten Rätsel mit den echten Lösungen üben.")
     if args.probieren:
@@ -382,6 +385,8 @@ def main():
                    help="tagsüber mit Probieren in Gedanken lösen und nachts auch diese Lösungen üben")
     k.add_argument("--ausfuehrlich", action="store_true",
                    help="zusätzlich messen: Rätsel, die Probieren verlangen, und Probieren in Gedanken")
+    k.add_argument("--maximal", action="store_true",
+                   help="schwere Rätsel so leer wie möglich (für Modelle, die die üblichen schon lösen)")
     k.add_argument("--json", help="Ergebnisse zusätzlich als JSON speichern")
     k.set_defaults(f=befehl_konsolidieren)
 
