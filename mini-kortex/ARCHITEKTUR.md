@@ -137,13 +137,14 @@ Grundsatz, den ich vorgeschlagen habe: **Kleine Module selbst bauen, große fert
 Daraus folgte diese vorgeschlagene Reihenfolge:
 
 1. **9×9 + Konsolidierung.** Erledigt (siehe README).
-2. **Visuelles Sudoku.** Ziffern kommen als handgeschriebene Bilder (MNIST). Die Wahrnehmung wird
+2. **Visuelles Sudoku.** Erledigt (siehe README). Ziffern kommen als handgeschriebene Bilder (MNIST). Die Wahrnehmung wird
    ein echtes, fehlbares Modul (kleines CNN, trainiert in Minuten, oder fertig übernommen). Die
    Module müssen wirklich zusammenarbeiten: Hält die Wahrnehmung eine 7 für eine 1, entsteht ein
    Widerspruch, den Werkzeug und Denkkern finden müssen, und die Metakognition muss merken, welches
    Feld sie nochmal "ansehen" sollte. Messbar: Ist ein System mit gemeinsamem Arbeitsraum robuster
    als eine starre Kette "erst erkennen, dann lösen"?
-3. **Gitterwelt mit Weltmodell und Wertsystem.** Eine kleine, selbst entworfene Gitterwelt mit
+3. **Gitterwelt mit Weltmodell und Wertsystem.** Begonnen, Stufe 1 (Weltmodell) fertig, siehe
+   [gitterwelt/README.md](gitterwelt/README.md). Eine kleine, selbst entworfene Gitterwelt mit
    Handlungen, in der ein Agent plant (Weltmodell im latenten Raum, Dreamer- oder JEPA-artig) und
    neugierig erkundet (Wertsystem mit Neugier-Signal aus dem Vorhersagefehler).
 4. **Optional: Sprachmodul.** Ein kleines fertiges Sprachmodell (etwa 0,5 Mrd. Parameter, läuft auch

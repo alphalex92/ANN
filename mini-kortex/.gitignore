@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 mini_kortex*.pt
 daten_*.npz
+gitterwelt_*.pt
+gitterwelt_*.npz

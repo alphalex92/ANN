@@ -764,6 +764,13 @@ Denkschritt  2:  5 Felder falsch · Zuversicht 2% · Regelprüfer: ungültig
 Denkschritt  3:  0 Felder falsch · Zuversicht 48% · Regelprüfer: gültig ✔
 ```
 
+## Weiter: die Gitterwelt
+
+Sudoku braucht kein Weltmodell und kein Wertsystem. Dafür gibt es jetzt eine eigene kleine Welt mit
+Räumen, Türen, Schlüsseln, Kisten und Fallen, in der ein Agent handeln, planen und erkunden muss:
+[gitterwelt/README.md](gitterwelt/README.md). Stufe 1 (das Weltmodell) ist fertig: Es rechnet etwa
+10–20 Schritte im Kopf voraus, und dort ist der Mixer besser als Attention.
+
 ## Was fehlt (und Ideen zum Weiterprobieren)
 
 Der Prototyp zeigt die Bausteine im Kleinen. Ein eigenes Weltmodell, Sprachkern und Wertsystem der

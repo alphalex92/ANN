@@ -1,0 +1,112 @@
+import numpy as np
+import torch
+
+from gitterwelt.welt import (BODEN, FALLE, KISTE, RAUSCHEN, RAUSCHEN_B, SCHLUESSEL, TUER, UNBEKANNT, WAND, ZIEL,
+                             Welten, plan)
+from gitterwelt.weltmodell import (Weltmodell, erfahrung_sammeln, fenster_ziehen, laden, speichern, verlust,
+                                   vorausdenken, _auf_geraet)
+
+
+def _leere_welt(gitter, pos):
+    """Eine einzelne Welt mit vorgegebenem Gitter (Rand ist Wand)."""
+    w = Welten(1, np.random.default_rng(0))
+    w.gitter[0] = gitter
+    w.pos[0] = pos
+    w.karte[:] = UNBEKANNT
+    w._hinsehen()
+    return w
+
+
+def _rahmen():
+    g = np.zeros((11, 11), np.int64)
+    g[0, :] = g[-1, :] = g[:, 0] = g[:, -1] = WAND
+    return g
+
+
+def test_erzeugte_welten_sind_mit_dem_plan_loesbar():
+    w = Welten(100, np.random.default_rng(1))
+    for i in range(len(w)):
+        p = plan(w.gitter[i], w.pos[i])
+        assert p is not None
+        einzel = _leere_welt(w.gitter[i].copy(), w.pos[i].copy())
+        for a in p:
+            r, e = einzel.schritt([a])
+        assert r[0] == 1 and e[0]
+
+
+def test_kiste_wird_geschoben_und_bleibt_an_der_wand_haengen():
+    g = _rahmen()
+    g[5, 6] = KISTE
+    w = _leere_welt(g, (5, 5))
+    w.schritt([1])  # rechts: Kiste rutscht auf (5, 7)
+    assert tuple(w.pos[0]) == (5, 6) and w.gitter[0, 5, 7] == KISTE
+    for _ in range(5):
+        w.schritt([1])
+    assert w.gitter[0, 5, 9] == KISTE and tuple(w.pos[0]) == (5, 8)  # an der Wand ist Schluss
+
+
+def test_schluessel_oeffnet_nur_die_tuer_seiner_farbe():
+    g = _rahmen()
+    g[5, 4] = SCHLUESSEL  # rot
+    g[5, 6] = TUER + 1  # grün
+    g[4, 5] = TUER  # rot
+    w = _leere_welt(g, (5, 4))
+    w.schritt([4])
+    assert w.schluessel[0] == 1 and w.gitter[0, 5, 4] == BODEN
+    w.schritt([1])
+    w.schritt([5])
+    assert w.gitter[0, 5, 6] == TUER + 1  # grüne Tür bleibt zu
+    assert w.gitter[0, 4, 5] == BODEN and w.schluessel[0] == 0  # rote ist offen, Schlüssel verbraucht
+
+
+def test_ziel_und_falle_beenden_die_episode():
+    g = _rahmen()
+    g[5, 6], g[5, 4] = ZIEL, FALLE
+    w = Welten(2, np.random.default_rng(0))
+    for i in range(2):
+        w.gitter[i] = g
+        w.pos[i] = (5, 5)
+    r, e = w.schritt(np.array([1, 3]))
+    assert list(r) == [1, -1] and e.all()
+    r, e = w.schritt(np.array([3, 1]))  # danach passiert nichts mehr
+    assert list(r) == [0, 0] and tuple(w.pos[0]) == (5, 6)
+
+
+def test_karte_zeigt_nur_was_gesehen_wurde_und_rauschen_flackert():
+    g = _rahmen()
+    g[5, 6] = RAUSCHEN
+    w = _leere_welt(g, (5, 5))
+    bekannt = w.karte[0] != UNBEKANNT
+    assert bekannt.sum() == 25 and bekannt[3:8, 3:8].all()
+    gesehen = set()
+    for _ in range(30):
+        w.schritt([4])  # aufheben ohne Schlüssel: nichts passiert, nur hinsehen
+        gesehen.add(int(w.karte[0, 5, 6]))
+    assert gesehen == {RAUSCHEN, RAUSCHEN_B}
+
+
+def test_weltmodell_lernt_und_laesst_sich_speichern(tmp_path):
+    d = erfahrung_sammeln(60, seed=0, prozesse=1)
+    assert d["gueltig"].any() and d["welt"].shape[1] == 101
+    torch.manual_seed(0)
+    m = Weltmodell(d=32, bloecke=1)
+    dg = _auf_geraet(d, "cpu")
+    rng = np.random.default_rng(0)
+    opt = torch.optim.Adam(m.parameters(), 3e-3)
+    erst = None
+    for _ in range(30):
+        loss = verlust(m, fenster_ziehen(dg, 32, 4, rng, "cpu"))
+        erst = erst or loss.item()
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    assert loss.item() < erst
+    pfad = tmp_path / "wm.pt"
+    speichern(m, pfad)
+    m2 = laden(pfad)
+    a = vorausdenken(m.eval(), d, horizont=3, anzahl=20)
+    b = vorausdenken(m2, d, horizont=3, anzahl=20)
+    vergleich = lambda z: [(r["position"], r["veraendert"], r["karte"], r["fehlalarm"]) for r in z]
+    assert vergleich(a) == vergleich(b) and len(a) == 3
+    still = vorausdenken(None, d, horizont=3, anzahl=20, stillstand=True)
+    assert still[0]["veraendert"] == 0
