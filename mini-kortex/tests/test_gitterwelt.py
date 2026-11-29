@@ -136,3 +136,17 @@ def test_volle_sicht_loest_alles_und_der_planer_handelt_gueltig():
         assert a.shape == (3,) and ((0 <= a) & (a < 6)).all()
         w.schritt(a)
     assert agent.planer.rechenschritte > 0
+
+
+def test_erkunder_handelt_und_sammelt_erfahrung_im_richtigen_format():
+    from gitterwelt.neugier import Erkunder, ErkunderAgent, erkunden
+    torch.manual_seed(0)
+    modelle = [Weltmodell(d=16, bloecke=1, block="mixer", ziel="karte") for _ in range(2)]
+    agent = ErkunderAgent(Erkunder(modelle, kandidaten=4, tiefe=3, ueberraschung=0.1, uneinigkeit=1.0))
+    z, d = erkunden(agent, anzahl=4, portion=2, sammeln=True)
+    assert 0 < z["aufgedeckt"] <= 1 and len(agent.planer.signale["uneinigkeit"]) > 0
+    assert d["welt"].shape == (4, 101, 121) and d["aktion"].shape == (4, 100)
+    # Die gesammelte Erfahrung lässt sich direkt zum Lernen verwenden
+    m = modelle[0]
+    loss = verlust(m, fenster_ziehen(_auf_geraet(d, "cpu"), 8, 4, np.random.default_rng(0), "cpu"))
+    assert torch.isfinite(loss)

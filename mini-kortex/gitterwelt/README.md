@@ -11,7 +11,7 @@ Der Plan hat vier Stufen:
 1. **Weltmodell:** Kann ein Netz die Folgen von Handlungen im Kopf vorausrechnen? Wie weit? *(fertig)*
 2. **Planen:** Löst ein Agent Schlüssel-Tür-Aufgaben besser, wenn er vorher im Weltmodell probiert?
    Wie oft schiebt er ohne Planen eine Kiste fest? *(fertig)*
-3. **Neugier:** Erkundet ein Agent ohne jede Belohnung sinnvoll? Fällt er auf das Rauschfeld herein?
+3. **Neugier:** Erkundet ein Agent ohne jede Belohnung sinnvoll? Fällt er auf das Rauschfeld herein? *(fertig)*
 4. **Schlaf und neue Physik:** Spart Träumen echte Erfahrung? Merkt das System, wenn sich die Regeln
    ändern (Eis, Teleporter)?
 
@@ -200,3 +200,90 @@ Unterwegs gefunden: Das Werkzeug konnte anfangs keinen Schlüssel tauschen (aufh
 Schlüsselbund). Es zählte dadurch 8–11 % der Episoden fälschlich als verbaut. Jetzt kennt es alle
 Regeln für Schlüssel und Türen. Die Erfahrung für Weltmodell und Wert-Netz stammt noch aus der Zeit
 davor. Das betrifft nur die Planer-Stücke beim Sammeln, nicht das Gelernte.
+
+## Stufe 3: Neugier
+
+Jetzt gibt es keine Belohnung mehr. Der Agent soll die Welt erkunden, weil er etwas Neues lernen will.
+
+- **Ensemble** ([neugier.py](neugier.py)): fünf kleine Weltmodelle (Mixer, d = 64, 16 Schritte
+  Rollout), jedes auf einer anderen Ziehung der Daten trainiert (Bootstrap). Sie sagen die nächste
+  *Karte* voraus, also auch, was das Rauschfeld gleich zeigt.
+- **Zwei Neugier-Signale** für jedes Feld in Sicht:
+  - **Überraschung:** Wie unsicher ist die Vorhersage (mittlere Entropie)? Das ist naiv: Beim
+    Rauschfeld bleibt sie immer hoch, egal wie viel der Agent schon gesehen hat.
+  - **Uneinigkeit:** Wie sehr widersprechen sich die fünf Modelle (Entropie des Mittels minus
+    mittlere Entropie)? Beim Rauschfeld sind sich alle einig, dass es 50:50 steht. Uneinig sind sie
+    dort, wo es noch etwas zu lernen gibt.
+- **Kartenbonus:** jedes unbekannte Feld, das in Sicht käme (wie in Stufe 2).
+- Alle Erkunder planen wie in Stufe 2 (128 Folgen, 8 Schritte) und bekommen eine Strafe für die
+  vorhergesagte Gefahr. Ohne sie lief der Kartenbonus-Erkunder in jeder vierten Welt in eine Falle:
+  Ein Ende kostet ihn ja nur die Neugier, die danach noch käme.
+
+**Die Signale im Test** (1-Schritt-Vorhersagen, Durchschnitt pro Feld in Sicht):
+
+| Feld | Überraschung | Uneinigkeit |
+|---|---:|---:|
+| Rauschfeld | **0,77** | 0,040 |
+| Feld, das sich gerade verändert (Kiste, Tür, Schlüssel) | 0,45 | **0,081** |
+| alle übrigen Felder | 0,018 | 0,0014 |
+
+### 3b: Erkunden ohne Belohnung
+
+200 neue Welten, je 100 Schritte. "aufgedeckt": Anteil der Welt, der am Ende auf der Karte steht.
+"Rauschen": Anteil der Schritte, in denen das Rauschfeld in Sicht ist.
+
+| Erkunder | aufgedeckt | Ziel gesehen | Schlüssel | Tür auf | Kiste bewegt | Falle | Rauschen |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Zufall | 51,8 % | 15,5 % | 11,5 % | 1,5 % | 18,0 % | 31,0 % | 26,2 % |
+| **Kartenbonus** | **72,4 %** | **42,5 %** | **13,5 %** | **11,5 %** | 2,0 % | 0 % | 24,2 % |
+| Überraschung | 27,5 % | 7,5 % | 3,0 % | 0 % | 8,0 % | 0 % | 33,8 % |
+| Uneinigkeit | 43,3 % | 16,0 % | 8,0 % | 0 % | 24,0 % | 0 % | 33,9 % |
+| Kartenbonus + Überraschung | 45,6 % | 21,5 % | 7,0 % | 0 % | 9,0 % | 0 % | **73,2 %** |
+| Kartenbonus + Uneinigkeit | 44,7 % | 14,5 % | 6,0 % | 0 % | 25,5 % | 0 % | 31,9 % |
+
+- **Die Rauschfalle ist echt.** Mit Kartenbonus und Überraschung hat der Agent das Rauschfeld in drei
+  von vier Schritten in Sicht: Er bleibt davor stehen und schaut zu. Mit Uneinigkeit statt
+  Überraschung sind es 32 %, kaum mehr als ohne jedes Neugier-Signal (24 %).
+- **Uneinigkeit führt zu dem, was sich lernen lässt:** Kisten. Die beiden Uneinigkeits-Erkunder
+  bewegen in jeder vierten Welt eine Kiste, der Kartenbonus fast nie.
+- **Am meisten deckt aber der einfache Kartenbonus auf**, und nur er öffnet Türen. Beide Signale aus
+  dem Ensemble lenken in dieser kleinen Welt eher ab. Das Gewicht der Uneinigkeit (1,0 gegen 0,01 pro
+  Feld) war nicht abgestimmt; ein kleineres könnte beides verbinden.
+- **In Fallen läuft kein Erkunder**, dank der Gefahr-Strafe. Der Zufall in jeder dritten Welt.
+
+### 3c: Lernen aus eigener Erfahrung
+
+Jetzt ohne Werkzeug: Das Ensemble lernt nur aus dem, was der Agent selbst erlebt. Start mit 2000
+Episoden Zufall, dann drei Runden mit je 1000 neuen Episoden. Neugierig heißt: Kartenbonus plus
+Uneinigkeit. Zum Vergleich sammelt der Zufall die neuen Episoden. Danach wird gemessen, wie gut
+Mitglied 0 auf den Testwelten vorhersagt, und ein Planer wie in Stufe 2 (mit neuem Wert-Netz auf
+denselben Daten) spielt 300 Welten.
+
+| | neugierig gesammelt | zufällig gesammelt |
+|---|---:|---:|
+| Schritte Erfahrung | 451.000 | 383.000 |
+| davon Ereignisse (Kiste, Schlüssel, Tür) | 7.022 | 2.721 |
+| Episoden mit Schlüssel (letzte Runde) | 59 % | 10 % |
+| Episoden mit offener Tür (letzte Runde) | 21 % | 0,7 % |
+| Fallen in den neuen Episoden | 4 | 1.047 |
+| Position richtig nach 10 Schritten | 77 % | 73 % |
+| Karte richtig nach 10 Schritten | 82 % | 81 % |
+| Veränderte Felder richtig nach 10 Schritten | 50 % | 48 % |
+| **Planer erreicht das Ziel** | **13 %** | **2 %** |
+
+- **Neugier sammelt die interessantere Erfahrung**: zweieinhalbmal so viele Ereignisse, und von
+  Runde zu Runde mehr. Der Erkunder hebt immer öfter Schlüssel auf (27 → 56 → 59 %) und öffnet Türen
+  (0 → 7 → 21 %). Er lernt also, was er tun kann, und probiert es aus.
+- **Das Weltmodell wird dadurch nur wenig besser** (2–4 Punkte). Bewegung und Wände lernt es auch aus
+  Zufall.
+- **Planen wird deutlich besser**: 13 % gegen 2 %. Der Wert-Netz-Planer lernt die Rendite nur aus
+  Episoden, in denen das Ziel auch mal erreicht wurde, und davon gibt es in beiden Datensätzen wenige
+  (33). Neugierige Daten zeigen aber den Weg dorthin: Schlüssel, Tür, neuer Raum.
+- **Von Stufe 2 (75 %) ist das weit weg.** Dort war das Weltmodell doppelt so breit (d = 128) und
+  lernte aus 20.000 Episoden, zu 60 % mit dem Plan des Werkzeugs, das das Ziel fast immer erreicht.
+  Ohne Lehrer und ohne Belohnung beim Erkunden findet der Agent das Ziel zu selten, um daraus Planen
+  zu lernen.
+
+Was daraus folgt: Neugier und Ziel gehören zusammen. Ein Agent, der erkundet *und* das Ziel betritt,
+sobald er es sieht, würde Daten sammeln, aus denen das Wert-Netz etwas lernen kann. Das ist ein
+Kandidat für Stufe 4, zusammen mit dem Träumen.

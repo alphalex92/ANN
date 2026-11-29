@@ -131,9 +131,15 @@ def ereignisse(d):
 # ---------------------------------------------------------------------------
 
 class Weltmodell(nn.Module):
-    def __init__(self, d=128, bloecke=2, block="attention"):
+    def __init__(self, d=128, bloecke=2, block="attention", ziel="welt"):
+        """`ziel`: "welt" sagt die wahren Feldtypen voraus (Rauschfelder zählen nicht), "karte" das, was
+        der Agent sehen wird, einschließlich des Flackerns. Das braucht die Neugier (Stufe 3): Nur so
+        weiß das Modell, dass ein Rauschfeld unvorhersagbar ist."""
         super().__init__()
+        self.ziel = ziel
         self.konfig = {"d": d, "bloecke": bloecke, "block": block}
+        if ziel != "welt":
+            self.konfig["ziel"] = ziel
         self.zeichen = nn.Embedding(ZEICHEN, d)
         self.position = nn.Parameter(torch.randn(FELDER, d) * 0.02)
         self.agent = nn.Parameter(torch.randn(d) * 0.02)
@@ -142,7 +148,7 @@ class Weltmodell(nn.Module):
         self.uebergang = nn.ModuleList([BLOECKE[block](d, FELDER) for _ in range(bloecke)])
         self.norm_ein = nn.LayerNorm(d)
         self.norm_aus = nn.LayerNorm(d)
-        self.kopf_typ = nn.Linear(d, TYPEN)
+        self.kopf_typ = nn.Linear(d, TYPEN if ziel == "welt" else ZEICHEN)
         self.kopf_agent = nn.Linear(d, 1)
         self.kopf_schluessel = nn.Linear(d, 4)
         self.kopf_belohnung = nn.Linear(d, 3)  # −1, 0, +1
@@ -200,6 +206,7 @@ def fenster_ziehen(d, anzahl, laenge, rng, geraet):
         "welt0": d["welt"][e, t],
         "aktion": d["aktion"][e.unsqueeze(1), idx_a],
         "welt": d["welt"][e.unsqueeze(1), idx[:, 1:]],
+        "karte_n": d["karte"][e.unsqueeze(1), idx[:, 1:]],
         "pos_n": d["pos"][e.unsqueeze(1), idx[:, 1:]],
         "schl_n": d["schl"][e.unsqueeze(1), idx[:, 1:]],
         "belohnung": d["belohnung"][e.unsqueeze(1), idx_a] + 1,
@@ -213,7 +220,10 @@ def fenster_ziehen(d, anzahl, laenge, rng, geraet):
 
 def verlust(modell, f):
     h = modell.kodieren(f["karte"], f["pos"], f["schl"])
-    bekannt = (f["karte"] != UNBEKANNT) & (f["welt0"] != RAUSCHEN)  # Rauschen kann niemand vorhersagen
+    if modell.ziel == "karte":
+        bekannt, ziel = f["karte"] != UNBEKANNT, f["karte_n"]
+    else:
+        bekannt, ziel = (f["karte"] != UNBEKANNT) & (f["welt0"] != RAUSCHEN), f["welt"]  # Rauschen: unvorhersagbar
     gesamt = 0.0
     for j in range(f["aktion"].shape[1]):
         h = modell.schritt(h, f["aktion"][:, j])
@@ -221,7 +231,7 @@ def verlust(modell, f):
         m = f["gueltig"][:, j].float()
         if m.sum() == 0:
             break
-        zelle = F.cross_entropy(aus["typ"].transpose(1, 2), f["welt"][:, j], reduction="none")
+        zelle = F.cross_entropy(aus["typ"].transpose(1, 2), ziel[:, j], reduction="none")
         zelle = (zelle * bekannt).sum(1) / bekannt.sum(1).clamp(min=1)
         teil = (zelle + F.cross_entropy(aus["agent"], f["pos_n"][:, j], reduction="none")
                 + F.cross_entropy(aus["schluessel"], f["schl_n"][:, j], reduction="none")
@@ -232,10 +242,16 @@ def verlust(modell, f):
 
 
 def trainieren(daten, laeufe=4000, batch=256, laenge=8, d=128, bloecke=2, block="attention", lernrate=1e-3,
-               geraet="cpu", seed=0, protokoll=print, pruefen=None, alle=500):
+               geraet="cpu", seed=0, protokoll=print, pruefen=None, alle=500, ziel="welt", bootstrap=False,
+               modell=None):
+    """`bootstrap`: nur eine zufällige Auswahl der Episoden (mit Zurücklegen), je nach Seed eine andere.
+    So sehen die Mitglieder eines Ensembles verschiedene Erfahrung. `modell`: weitertrainieren statt neu."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    modell = Weltmodell(d, bloecke, block).to(geraet)
+    if bootstrap:
+        auswahl = rng.integers(0, len(daten["gueltig"]), len(daten["gueltig"]))
+        daten = {k: v[auswahl] for k, v in daten.items()}
+    modell = (modell or Weltmodell(d, bloecke, block, ziel)).to(geraet).train()
     dg = _auf_geraet(daten, geraet)
     opt = torch.optim.AdamW(modell.parameters(), lr=lernrate, weight_decay=0.01)
     plan_lr = torch.optim.lr_scheduler.OneCycleLR(opt, lernrate, total_steps=laeufe, pct_start=0.05)

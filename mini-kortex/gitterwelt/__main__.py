@@ -1,4 +1,4 @@
-"""Kommandozeile: python -m gitterwelt [--geraet auto|cpu|cuda] zeigen | trainieren | auswerten | wert | planen"""
+"""Kommandozeile: python -m gitterwelt [--geraet auto|cpu|cuda] zeigen | trainieren | auswerten | wert | planen | erkunden | selbst"""
 
 import argparse
 import json
@@ -51,7 +51,8 @@ def befehl_trainieren(args):
                 f"veränderte Felder nach 1/10: {z[1]['veraendert']:.1%} / {z[10]['veraendert']:.1%}")
 
     m = trainieren(d, laeufe=args.laeufe, batch=args.batch, laenge=args.laenge, d=args.d, bloecke=args.bloecke,
-                   block=args.block, geraet=args.geraet, seed=args.seed, pruefen=pruefen)
+                   block=args.block, geraet=args.geraet, seed=args.seed, pruefen=pruefen, ziel=args.ziel,
+                   bootstrap=args.bootstrap)
     print(f"{m.anzahl_parameter():,} Parameter".replace(",", "."))
     pfad = Path(args.modell) if args.modell else modellpfad(args.block)
     speichern(m, pfad, info={"laenge": args.laenge, "laeufe": args.laeufe, "episoden": args.episoden})
@@ -123,6 +124,70 @@ def befehl_planen(args):
         print(f"Ergebnisse als JSON in {args.json}")
 
 
+def befehl_erkunden(args):
+    from .neugier import Erkunder, ErkunderAgent, erkunden
+    from .planen import Zufall
+    modelle = [laden(m, geraet=args.geraet) for m in args.modelle]
+
+    def erkunder(name, **w):
+        return ErkunderAgent(Erkunder(modelle, kandidaten=args.kandidaten, tiefe=args.tiefe, geraet=args.geraet,
+                                      name=name, **w))
+
+    k, u, n = args.karte, args.ueberraschung, args.uneinigkeit
+    agenten = {
+        "zufall": lambda: Zufall(),
+        "karte": lambda: erkunder("Kartenbonus", karte=k),
+        "ueberraschung": lambda: erkunder("Überraschung", karte=0.0, ueberraschung=u),
+        "uneinigkeit": lambda: erkunder("Uneinigkeit", karte=0.0, uneinigkeit=n),
+        "karte_ueberraschung": lambda: erkunder("Kartenbonus + Überraschung", karte=k, ueberraschung=u),
+        "karte_uneinigkeit": lambda: erkunder("Kartenbonus + Uneinigkeit", karte=k, uneinigkeit=n),
+    }
+    spalten = [("aufgedeckt", "aufgedeckt"), ("ziel_gesehen", "Ziel gesehen"), ("schluessel", "Schlüssel"),
+               ("tuer", "Tür auf"), ("kiste", "Kiste"), ("falle", "Falle"), ("ziel", "Ziel betreten"),
+               ("rauschen", "Rauschen in Sicht")]
+    print(f"{'Agent':<30}" + "".join(f"{t:>14}" for _, t in spalten) + f"{'Zeit':>7}")
+    ergebnisse = []
+    for name in args.agenten:
+        agent = agenten[name]()
+        z = erkunden(agent, anzahl=args.anzahl, portion=args.portion)
+        if hasattr(agent, "planer") and hasattr(agent.planer, "signale"):
+            z["signal_ueberraschung"] = float(np.mean(agent.planer.signale["ueberraschung"]))
+            z["signal_uneinigkeit"] = float(np.mean(agent.planer.signale["uneinigkeit"]))
+        ergebnisse.append(z)
+        print(f"{z['agent']:<30}" + "".join(f"{z[s]:>14.1%}" for s, _ in spalten) + f"{z['sekunden']:>6.0f}s",
+              flush=True)
+    if args.json:
+        Path(args.json).write_text(json.dumps(ergebnisse, ensure_ascii=False, indent=1))
+        print(f"Ergebnisse als JSON in {args.json}")
+
+
+def befehl_selbst(args):
+    """Stufe 3c: Weltmodelle nur aus eigener Erfahrung, ohne Werkzeug. Danach: Wie gut sagen sie voraus,
+    und wie gut plant ein Agent damit?"""
+    from . import wert as W
+    from .neugier import selbst_lernen
+    from .planen import Planend, Planer, spielen
+    from .weltmodell import speichern as wm_speichern
+    name = args.name or ("zufall" if args.zufall else "neugierig")
+    modelle, daten, verlauf = selbst_lernen(runden=args.runden, episoden=args.episoden,
+                                            start_episoden=args.start_episoden, neugierig=not args.zufall,
+                                            geraet=args.geraet, seed=args.seed, protokoll=print)
+    for k, m in enumerate(modelle):
+        wm_speichern(m, f"selbst_{name}_{k}.pt")
+    te = erfahrung_laden(TEST, 1000, seed=1)
+    z = {r["schritt"]: r for r in vorausdenken(modelle[0], te, horizont=20, anzahl=4000, geraet=args.geraet)}
+    vorhersage = {s: {k: z[s][k] for k in ("position", "veraendert", "karte", "ereignis")} for s in (1, 5, 10, 20)}
+    print("Vorhersage auf den Testwelten (Mitglied 0):", vorhersage)
+    v = W.trainieren(modelle[0], daten, laeufe=args.wert_laeufe, geraet=args.geraet, protokoll=lambda *_: None)
+    planer = Planend(Planer(modelle[0], v, kandidaten=256, tiefe=8, geraet=args.geraet), f"Planer 8 ({name})")
+    p = spielen(planer, anzahl=args.anzahl)
+    print("Planen mit diesem Weltmodell:", p)
+    if args.json:
+        Path(args.json).write_text(json.dumps({"verlauf": verlauf, "vorhersage": vorhersage, "planen": p},
+                                              ensure_ascii=False, indent=1))
+        print(f"Ergebnisse als JSON in {args.json}")
+
+
 def main():
     p = argparse.ArgumentParser(prog="python -m gitterwelt", description=__doc__)
     p.add_argument("--geraet", choices=["auto", "cpu", "cuda"], default="auto")
@@ -141,6 +206,9 @@ def main():
     t.add_argument("--bloecke", type=int, default=2)
     t.add_argument("--block", choices=["attention", "mixer"], default="attention")
     t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--ziel", choices=["welt", "karte"], default="welt",
+                   help="karte: auch das sichtbare Flackern der Rauschfelder vorhersagen (für die Neugier)")
+    t.add_argument("--bootstrap", action="store_true", help="zufällige Auswahl der Episoden, je nach Seed (Ensemble)")
     t.add_argument("--modell", help="anderer Dateiname")
     t.set_defaults(f=befehl_trainieren)
 
@@ -173,6 +241,32 @@ def main():
     pl.add_argument("--portion", type=int, default=150)
     pl.add_argument("--json")
     pl.set_defaults(f=befehl_planen)
+
+    e = sub.add_parser("erkunden", help="Erkunden ohne Belohnung: Kartenbonus, Überraschung, Uneinigkeit")
+    e.add_argument("--modelle", nargs="+", default=[f"ensemble_{i}.pt" for i in range(5)])
+    e.add_argument("--agenten", nargs="+", default=["zufall", "karte", "ueberraschung", "uneinigkeit",
+                                                    "karte_ueberraschung", "karte_uneinigkeit"])
+    e.add_argument("--karte", type=float, default=0.01, help="Bonus pro Feld, das neu in Sicht käme")
+    e.add_argument("--ueberraschung", type=float, default=0.1)
+    e.add_argument("--uneinigkeit", type=float, default=1.0)
+    e.add_argument("--kandidaten", type=int, default=128)
+    e.add_argument("--tiefe", type=int, default=8)
+    e.add_argument("--anzahl", type=int, default=300)
+    e.add_argument("--portion", type=int, default=150)
+    e.add_argument("--json")
+    e.set_defaults(f=befehl_erkunden)
+
+    se = sub.add_parser("selbst", help="Weltmodelle nur aus eigener, neugieriger Erfahrung (ohne Werkzeug)")
+    se.add_argument("--runden", type=int, default=4)
+    se.add_argument("--episoden", type=int, default=2000, help="neue Episoden pro Runde")
+    se.add_argument("--start-episoden", type=int, default=2000, help="zufällige Episoden am Anfang")
+    se.add_argument("--zufall", action="store_true", help="Vergleich: auch in den Runden nur zufällig laufen")
+    se.add_argument("--name")
+    se.add_argument("--seed", type=int, default=0)
+    se.add_argument("--wert-laeufe", type=int, default=3000)
+    se.add_argument("--anzahl", type=int, default=300, help="Welten für den Planungstest")
+    se.add_argument("--json")
+    se.set_defaults(f=befehl_selbst)
 
     args = p.parse_args()
     args.geraet = geraet_waehlen(args.geraet)

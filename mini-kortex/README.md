@@ -771,7 +771,10 @@ Räumen, Türen, Schlüsseln, Kisten und Fallen, in der ein Agent handeln, plane
 [gitterwelt/README.md](gitterwelt/README.md). Stufe 1 (das Weltmodell) ist fertig: Es rechnet etwa
 10–40 Schritte im Kopf voraus, und dort ist der Mixer besser als Attention. In Stufe 2 plant ein Agent
 durch Probehandeln im Weltmodell: Er erreicht das Ziel in 75 % der Welten (Zufall: unter 1 %) und
-läuft nie in eine Falle.
+läuft nie in eine Falle. In Stufe 3 erkundet er ohne Belohnung: Ein Neugier-Signal aus der
+Uneinigkeit von fünf Weltmodellen fällt nicht auf ein flackerndes Rauschfeld herein, der naive
+Vorhersagefehler schon. Aus selbst gesammelter, neugieriger Erfahrung plant er besser als aus
+zufälliger (13 % gegen 2 %), aber weit schlechter als mit Daten vom Werkzeug.
 
 ## Was fehlt (und Ideen zum Weiterprobieren)
 
