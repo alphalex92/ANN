@@ -143,7 +143,7 @@ Daraus folgte diese vorgeschlagene Reihenfolge:
    Widerspruch, den Werkzeug und Denkkern finden müssen, und die Metakognition muss merken, welches
    Feld sie nochmal "ansehen" sollte. Messbar: Ist ein System mit gemeinsamem Arbeitsraum robuster
    als eine starre Kette "erst erkennen, dann lösen"?
-3. **Gitterwelt mit Weltmodell und Wertsystem.** Begonnen, Stufe 1 (Weltmodell) fertig, siehe
+3. **Gitterwelt mit Weltmodell und Wertsystem.** Begonnen, Stufe 1 (Weltmodell) und 2 (Planen, Wert-Netz) fertig, siehe
    [gitterwelt/README.md](gitterwelt/README.md). Eine kleine, selbst entworfene Gitterwelt mit
    Handlungen, in der ein Agent plant (Weltmodell im latenten Raum, Dreamer- oder JEPA-artig) und
    neugierig erkundet (Wertsystem mit Neugier-Signal aus dem Vorhersagefehler).

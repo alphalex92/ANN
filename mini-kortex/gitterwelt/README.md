@@ -10,7 +10,7 @@ Der Plan hat vier Stufen:
 
 1. **Weltmodell:** Kann ein Netz die Folgen von Handlungen im Kopf vorausrechnen? Wie weit? *(fertig)*
 2. **Planen:** Löst ein Agent Schlüssel-Tür-Aufgaben besser, wenn er vorher im Weltmodell probiert?
-   Wie oft schiebt er ohne Planen eine Kiste fest?
+   Wie oft schiebt er ohne Planen eine Kiste fest? *(fertig)*
 3. **Neugier:** Erkundet ein Agent ohne jede Belohnung sinnvoll? Fällt er auf das Rauschfeld herein?
 4. **Schlaf und neue Physik:** Spart Träumen echte Erfahrung? Merkt das System, wenn sich die Regeln
    ändern (Eis, Teleporter)?
@@ -52,6 +52,9 @@ Tausende Welten laufen gleichzeitig (numpy, Batch). 20.000 Episoden Erfahrung sa
 python -m gitterwelt zeigen --seed 3      # eine Welt, der Plan und die wachsende Karte
 python -m gitterwelt trainieren           # Erfahrung sammeln, Weltmodell trainieren (ca. 17 min GPU)
 python -m gitterwelt auswerten --horizont 40
+python -m gitterwelt trainieren --block mixer --laenge 16 --modell gitterwelt_weltmodell_mixer16.pt
+python -m gitterwelt wert                 # Wert-Netz auf diesem Weltmodell (ca. 4 min)
+python -m gitterwelt planen               # Agenten vergleichen (ca. 30 min)
 ```
 
 ## Stufe 1: das Weltmodell
@@ -82,7 +85,8 @@ gemacht hat:
 |---|---:|---:|---:|---:|---:|
 | Attention, 8 Schritte | 418.000 | 17 min | 99,8 / 95,7 / 47,2 / 18,9 % | 85,9 / 95,9 / 81,5 % | 98,1 / 79,2 % |
 | Attention, 16 Schritte | 418.000 | 28 min | 99,7 / 97,6 / 93,6 / 70,3 % | 86,3 / 96,9 / 92,4 % | 98,7 / 95,2 % |
-| **Mixer, 8 Schritte** | 404.000 | **11 min** | **100 / 97,3 / 89,7 / 73,9 %** | **92,3 / 96,6 / 89,0 %** | 97,6 / 86,1 % |
+| Mixer, 8 Schritte | 404.000 | 11 min | 100 / 97,3 / 89,7 / 73,9 % | 92,3 / 96,6 / 89,0 % | 97,6 / 86,1 % |
+| **Mixer, 16 Schritte** | 404.000 | 17 min | **99,9 / 97,5 / 94,1 / 89,2 %** | 88,3 / 96,4 / 91,0 % | **98,5 / 95,6 %** |
 | *nichts passiert* | | | 33,2 / 9,6 / 7,6 / 5,9 % | 0 / 0 / 0 % | 71,0 / 69,6 % |
 
 "Training": Schritte, die das Training am Stück im Kopf vorausrechnet. "veränderte Felder": Felder,
@@ -108,8 +112,9 @@ Ausführlich für Attention mit 8 Schritten:
   alles nur auf die Nachbarfelder, immer gleich. Ein festes, gelerntes Mischen über die Positionen
   reicht dafür. Beim Sudoku muss jedes Feld je nach Inhalt auf andere achten, dort gewinnt Attention.
 - **Länger üben hilft gegen das Wegdriften.** Mit 16 statt 8 Schritten im Training stimmt die
-  Position bei Attention nach 20 Schritten in 94 statt 47 % der Fälle. Das kostet 65 % mehr
-  Trainingszeit. Das Modell lernt also vor allem so weit vorauszurechnen, wie es geübt hat.
+  Position bei Attention nach 20 Schritten in 94 statt 47 % der Fälle, beim Mixer nach 40 Schritten
+  in 89 statt 74 %. Das Modell lernt also vor allem so weit vorauszurechnen, wie es geübt hat. Der
+  Mixer mit 16 Schritten ist das Weltmodell für Stufe 2.
 - **Am schwersten ist der erste Schritt bei veränderten Feldern.** Ob eine Kiste sich schieben lässt
   oder eine Tür aufgeht, hängt an Details. Danach steigt die Quote, weil frühere Änderungen einfach
   bestehen bleiben.
@@ -124,3 +129,74 @@ Ausführlich für Attention mit 8 Schritten:
 Für Stufe 2 heißt das: Ein Planer kann etwa 10–20 Schritte im Kopf durchspielen, bevor er wieder
 hinschauen muss. Das reicht für "erst den Schlüssel, dann die Tür", aber nicht für eine ganze Welt
 in einem Zug.
+
+## Stufe 2: Planen durch Probehandeln
+
+Jetzt handelt ein Agent. Er sieht nur, was auf seiner Karte steht, und kennt die Welt nicht.
+
+- **Wert-Netz** ([wert.py](wert.py)), der erste Teil des Wertsystems: Es liest den latenten Zustand
+  und schätzt, wie viel Belohnung von dort noch zu erwarten ist (abgezinst mit 0,97 pro Schritt).
+  Gelernt hat es aus der gesammelten Erfahrung, was nach jedem Zustand tatsächlich passiert ist. Es
+  übt nicht nur auf eingelesenen Karten, sondern auch auf Zuständen, die das Weltmodell im Kopf
+  vorausgerechnet hat. Genau dort braucht es der Planer: am Ende eines Gedankengangs.
+- **Planer** ([planen.py](planen.py)): Er spielt 256 zufällige Handlungsfolgen gleichzeitig im
+  Weltmodell durch, auf der GPU. Jede Folge wird bewertet:
+  - erwartete Belohnung unterwegs, solange die Episode im Kopf noch läuft
+  - plus der Wert am Ende
+  - plus ein kleiner Bonus für jedes unbekannte Feld der Karte, das dabei in Sicht käme (0,01 pro Feld)
+
+  Der Agent führt den ersten Schritt der besten Folge aus, schaut hin und plant neu. Den Rest der
+  besten Folge nimmt er als Startpunkt für den nächsten Plan.
+- **Metakognition**, hier eine einfache Regel: Tief geplant wird nur, wenn etwas Kritisches in Sicht
+  ist (Kiste, Tür, Falle, Schlüssel, Ziel). Sonst reicht ein kurzer Plan mit 2 Schritten und 16 Folgen.
+- **Werkzeug auf der Karte:** Hat der Agent das Ziel schon gesehen und findet der exakte Planer auf dem
+  bekannten Teil der Karte einen sicheren Weg, folgt er ihm.
+- **Werkzeug mit voller Sicht:** kennt die ganze Welt. Das ist die Obergrenze, kein fairer Agent.
+
+300 neue Welten pro Agent, je bis 100 Schritte. "verbaut": Der Agent hat sich den Weg selbst
+unmöglich gemacht, etwa eine Kiste in den Durchgang geschoben (laut Werkzeug, das Kisten als Wand
+zählt). "Rechnen": Weltmodell-Schritte mal Folgen pro Handlung.
+
+| Agent | Ziel | Falle | verbaut | Ø Schritte (bei Erfolg) | Rechnen |
+|---|---:|---:|---:|---:|---:|
+| Zufall | 0,7 % | 36,3 % | 0 % | 57 | 0 |
+| Planer, 1 Schritt im Kopf | 9,3 % | 0 % | 0 % | 18 | 256 |
+| Planer, 2 Schritte | 22,7 % | 0 % | 0 % | 26 | 512 |
+| Planer, 4 Schritte | 67,7 % | 0 % | 0,7 % | 34 | 1.024 |
+| **Planer, 8 Schritte** | **75,0 %** | 0 % | 0 % | 42 | 2.048 |
+| Planer, 16 Schritte | 74,3 % | 0 % | 1,0 % | 45 | 4.096 |
+| Planer 8, ohne Neugier-Bonus | 70,0 % | 0 % | 0 % | 41 | 2.048 |
+| Planer 8 + Metakognition | 64,0 % | 0 % | 0,7 % | 42 | 1.525 |
+| **Planer 8 + Werkzeug auf der Karte** | **76,0 %** | 0 % | 0,3 % | 40 | 1.898 |
+| Planer 8 + Metakognition + Werkzeug | 71,0 % | 0 % | 0 % | 39 | 1.421 |
+| *Werkzeug mit voller Sicht* | *100 %* | *0 %* | *0 %* | *22* | |
+
+Mit 64 statt 256 Folgen pro Handlung erreichte der Planer mit 8 Schritten 71 % (erster Lauf).
+
+- **Probehandeln wirkt.** Mit einem Schritt im Kopf erreicht der Agent das Ziel in 9 % der Welten,
+  mit acht in 75 %. Der Zufall schafft unter 1 %. Ab 8 Schritten bringt mehr Tiefe nichts mehr:
+  Bei zufälligen Folgen wird der Raum der Möglichkeiten zu groß, und das Weltmodell wird unsicherer.
+- **In eine Falle läuft der Planer nie** (0 von 3000 Episoden), der Zufall in jeder dritten Welt.
+  Das Weltmodell sagt die −1 sicher voraus, ein bis zwei Schritte reichen dafür.
+- **Festschieben kommt fast nie vor** (unter 1 %). Kisten stehen allerdings selten im Weg, der
+  Generator stellt sie nicht in Durchgänge.
+- **Der Neugier-Bonus bringt 5 Punkte**, obwohl er so einfach ist.
+- **Das Werkzeug hilft wenig** (+1 Punkt). Wenn der Agent das Ziel erst einmal gesehen hat, kommt er
+  meist auch ohne Werkzeug hin.
+- **Die Metakognition-Regel schadet** (−11 Punkte bei 25 % weniger Rechnen). Gerade in ruhigen
+  Momenten, ohne etwas Kritisches in Sicht, muss der Agent weit vorausdenken, um zu entscheiden,
+  wohin er erkunden soll. Eine bessere Metakognition müsste lernen, wann sich Nachdenken lohnt.
+
+**Woran der Planer scheitert.** Eine genaue Zählung (150 Welten, Planer 8) ergab:
+- In vier von fünf Misserfolgen hat der Agent das Ziel nie gesehen.
+- In zwei von drei Misserfolgen hält er am Ende einen Schlüssel, der nirgends passt.
+
+Er bleibt also beim Erkunden hängen, nicht beim Planen: Er weiß nicht, wo er suchen soll, und
+merkt nicht, dass er erst den anderen Schlüssel holen muss. Das ist die Aufgabe von Stufe 3 (Neugier).
+Und es zeigt eine Grenze des Wert-Netzes: Es hat die Rendite eines Agenten gelernt, der teils zufällig
+und teils mit dem Plan des Werkzeugs lief, nicht die eines guten Erkunders.
+
+Unterwegs gefunden: Das Werkzeug konnte anfangs keinen Schlüssel tauschen (aufheben mit vollem
+Schlüsselbund). Es zählte dadurch 8–11 % der Episoden fälschlich als verbaut. Jetzt kennt es alle
+Regeln für Schlüssel und Türen. Die Erfahrung für Weltmodell und Wert-Netz stammt noch aus der Zeit
+davor. Das betrifft nur die Planer-Stücke beim Sammeln, nicht das Gelernte.

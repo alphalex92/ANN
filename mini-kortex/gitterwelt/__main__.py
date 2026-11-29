@@ -1,4 +1,4 @@
-"""Kommandozeile: python -m gitterwelt [--geraet auto|cpu|cuda] zeigen | trainieren | auswerten"""
+"""Kommandozeile: python -m gitterwelt [--geraet auto|cpu|cuda] zeigen | trainieren | auswerten | wert | planen"""
 
 import argparse
 import json
@@ -78,6 +78,51 @@ def befehl_auswerten(args):
         print(f"\nErgebnisse als JSON in {args.json}")
 
 
+def befehl_wert(args):
+    from . import wert as W
+    d, _ = _daten(args)
+    wm = laden(args.weltmodell, geraet=args.geraet)
+    v = W.trainieren(wm, d, laeufe=args.laeufe, geraet=args.geraet)
+    W.speichern(v, args.wert)
+    print(f"Gespeichert in {args.wert}")
+
+
+def befehl_planen(args):
+    from . import wert as W
+    from .planen import Planend, Planer, VolleSicht, Zufall, spielen
+    wm = laden(args.weltmodell, geraet=args.geraet)
+    v = W.laden(args.wert, geraet=args.geraet)
+    k = args.kandidaten
+
+    def planend(name, **kw):
+        tiefe, neugier = kw.pop("tiefe", args.tiefe), kw.pop("neugier", args.neugier)
+        return Planend(Planer(wm, v, kandidaten=k, tiefe=tiefe, neugier=neugier, geraet=args.geraet), name, **kw)
+
+    agenten = {
+        "zufall": lambda: Zufall(),
+        "tiefe": lambda: [planend(f"Planer, {t} Schritt{'e' if t > 1 else ''} im Kopf", tiefe=t) for t in args.tiefen],
+        "ohne_neugier": lambda: planend(f"Planer {args.tiefe}, ohne Neugier-Bonus", neugier=0.0),
+        "metakognition": lambda: planend(f"Planer {args.tiefe} + Metakognition", metakognition=True),
+        "werkzeug": lambda: planend(f"Planer {args.tiefe} + Werkzeug auf der Karte", werkzeug=True),
+        "beides": lambda: planend(f"Planer {args.tiefe} + Metakognition + Werkzeug", metakognition=True,
+                                  werkzeug=True),
+        "voll": lambda: VolleSicht(),
+    }
+    print(f"{'Agent':<42} {'Ziel':>6} {'Falle':>6} {'verbaut':>8} {'Ø Schritte':>11} {'Rechnen/Schritt':>16} {'Zeit':>6}")
+    ergebnisse = []
+    for name in args.agenten:
+        erzeugt = agenten[name]()
+        for agent in erzeugt if isinstance(erzeugt, list) else [erzeugt]:
+            z = spielen(agent, anzahl=args.anzahl, portion=args.portion)
+            ergebnisse.append(z)
+            print(f"{z['agent']:<42} {z['erfolg']:>6.1%} {z['falle']:>6.1%} {z['sackgasse']:>8.1%} "
+                  f"{z['schritte_bei_erfolg']:>11.1f} {z['rechnen_pro_schritt']:>16,.0f} {z['sekunden']:>5.0f}s"
+                  .replace(",", "."), flush=True)
+    if args.json:
+        Path(args.json).write_text(json.dumps(ergebnisse, ensure_ascii=False, indent=1))
+        print(f"Ergebnisse als JSON in {args.json}")
+
+
 def main():
     p = argparse.ArgumentParser(prog="python -m gitterwelt", description=__doc__)
     p.add_argument("--geraet", choices=["auto", "cpu", "cuda"], default="auto")
@@ -106,6 +151,28 @@ def main():
     a.add_argument("--horizont", type=int, default=20)
     a.add_argument("--json")
     a.set_defaults(f=befehl_auswerten)
+
+    v = sub.add_parser("wert", help="Wert-Netz auf dem Weltmodell trainieren")
+    v.add_argument("--episoden", type=int, default=20_000)
+    v.add_argument("--weltmodell", default="gitterwelt_weltmodell_mixer16.pt")
+    v.add_argument("--wert", default="gitterwelt_wert.pt")
+    v.add_argument("--laeufe", type=int, default=3000)
+    v.set_defaults(f=befehl_wert)
+
+    pl = sub.add_parser("planen", help="Agenten in neuen Welten vergleichen: Zufall, Planer, Werkzeug")
+    pl.add_argument("--episoden", type=int, default=20_000)
+    pl.add_argument("--weltmodell", default="gitterwelt_weltmodell_mixer16.pt")
+    pl.add_argument("--wert", default="gitterwelt_wert.pt")
+    pl.add_argument("--agenten", nargs="+", default=["zufall", "tiefe", "ohne_neugier", "metakognition", "werkzeug",
+                                                     "beides", "voll"])
+    pl.add_argument("--tiefen", type=int, nargs="+", default=[1, 2, 4, 8, 16])
+    pl.add_argument("--kandidaten", type=int, default=256, help="Handlungsfolgen, die pro Schritt durchgespielt werden")
+    pl.add_argument("--tiefe", type=int, default=8, help="Plantiefe der Varianten (Neugier, Metakognition, Werkzeug)")
+    pl.add_argument("--neugier", type=float, default=0.01, help="Bonus pro Feld, das neu in Sicht käme")
+    pl.add_argument("--anzahl", type=int, default=300, help="neue Welten pro Agent")
+    pl.add_argument("--portion", type=int, default=150)
+    pl.add_argument("--json")
+    pl.set_defaults(f=befehl_planen)
 
     args = p.parse_args()
     args.geraet = geraet_waehlen(args.geraet)

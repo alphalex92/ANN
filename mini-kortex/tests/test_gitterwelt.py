@@ -110,3 +110,29 @@ def test_weltmodell_lernt_und_laesst_sich_speichern(tmp_path):
     assert vergleich(a) == vergleich(b) and len(a) == 3
     still = vorausdenken(None, d, horizont=3, anzahl=20, stillstand=True)
     assert still[0]["veraendert"] == 0
+
+
+def test_rendite_ist_abgezinst_und_endet_mit_der_episode():
+    from gitterwelt.wert import renditen
+    belohnung = np.array([[0, 0, 1, 0]])
+    gueltig = np.array([[True, True, True, False]])
+    g = renditen(belohnung, gueltig, gamma=0.5)
+    assert np.allclose(g[0], [0.25, 0.5, 1.0, 0.0, 0.0])
+
+
+def test_volle_sicht_loest_alles_und_der_planer_handelt_gueltig():
+    from gitterwelt.planen import Planend, Planer, VolleSicht, Zufall, spielen
+    from gitterwelt.wert import WertNetz
+    z = spielen(VolleSicht(), anzahl=20, portion=10)
+    assert z["erfolg"] == 1.0 and z["sackgasse"] == 0.0
+    assert spielen(Zufall(), anzahl=20, portion=10)["erfolg"] < 1.0
+    torch.manual_seed(0)
+    wm, v = Weltmodell(d=16, bloecke=1, block="mixer"), WertNetz(d=16)
+    agent = Planend(Planer(wm, v, kandidaten=4, tiefe=3), "klein", metakognition=True, werkzeug=True)
+    w = Welten(3, np.random.default_rng(5))
+    agent.zuruecksetzen(3)
+    for _ in range(5):
+        a = agent(w)
+        assert a.shape == (3,) and ((0 <= a) & (a < 6)).all()
+        w.schritt(a)
+    assert agent.planer.rechenschritte > 0

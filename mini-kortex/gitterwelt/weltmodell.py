@@ -207,6 +207,7 @@ def fenster_ziehen(d, anzahl, laenge, rng, geraet):
     }
     f = {k: v.long() for k, v in f.items()}
     f["gueltig"] = gueltig
+    f["e"], f["t"] = e, t
     return f
 
 

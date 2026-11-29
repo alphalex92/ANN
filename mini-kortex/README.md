@@ -769,7 +769,9 @@ Denkschritt  3:  0 Felder falsch · Zuversicht 48% · Regelprüfer: gültig ✔
 Sudoku braucht kein Weltmodell und kein Wertsystem. Dafür gibt es jetzt eine eigene kleine Welt mit
 Räumen, Türen, Schlüsseln, Kisten und Fallen, in der ein Agent handeln, planen und erkunden muss:
 [gitterwelt/README.md](gitterwelt/README.md). Stufe 1 (das Weltmodell) ist fertig: Es rechnet etwa
-10–20 Schritte im Kopf voraus, und dort ist der Mixer besser als Attention.
+10–40 Schritte im Kopf voraus, und dort ist der Mixer besser als Attention. In Stufe 2 plant ein Agent
+durch Probehandeln im Weltmodell: Er erreicht das Ziel in 75 % der Welten (Zufall: unter 1 %) und
+läuft nie in eine Falle.
 
 ## Was fehlt (und Ideen zum Weiterprobieren)
 

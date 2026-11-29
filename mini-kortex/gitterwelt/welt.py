@@ -61,18 +61,28 @@ def plan(gitter, pos, schluessel=0):
     """Kürzester Weg zum Ziel per Breitensuche, oder None.
 
     `gitter`: (11, 11) Feldtypen, `pos`: (zeile, spalte), `schluessel`: 0 = keiner, 1–3 = Farbe.
-    Der Planer ist vorsichtig: Kisten, Fallen und Rauschfelder gelten als Wand, und er hebt einen
-    Schlüssel nur mit leeren Händen auf. Findet er einen Weg, ist das Ziel also sicher erreichbar.
-    Das ist das symbolische Werkzeug der Gitterwelt, das Gegenstück zum Sudoku-Regelprüfer.
+    Der Planer kennt alle Regeln für Schlüssel und Türen, auch das Tauschen beim Aufheben. Er ist aber
+    vorsichtig: Kisten, Fallen und Rauschfelder gelten als Wand. Findet er einen Weg, ist das Ziel also
+    sicher erreichbar. Das ist das symbolische Werkzeug der Gitterwelt, das Gegenstück zum
+    Sudoku-Regelprüfer.
+
+    Zustand der Suche: Position, gehaltener Schlüssel, offene Türen und wo jeder Schlüssel liegt
+    (Feldnummer, -1 = in der Hand oder verbraucht).
     """
     g = np.asarray(gitter)
-    start = (int(pos[0]), int(pos[1]), int(schluessel), 0, 0)  # zeile, spalte, gehalten, offen, genommen
+    n = g.shape[1]
+    orte = [-1, -1, -1]
+    for f in np.flatnonzero((g.reshape(-1) >= SCHLUESSEL) & (g.reshape(-1) < SCHLUESSEL + 3)):
+        orte[int(g.reshape(-1)[f]) - SCHLUESSEL] = int(f)
+    boden = g.copy()
+    boden[(g >= SCHLUESSEL) & (g < SCHLUESSEL + 3)] = BODEN  # Schlüssel stehen im Zustand
+    start = (int(pos[0]), int(pos[1]), int(schluessel), 0, tuple(orte))
     vorher = {start: None}
     schlange = deque([start])
     while schlange:
         zustand = schlange.popleft()
-        y, x, halt, offen, genommen = zustand
-        if g[y, x] == ZIEL:
+        y, x, halt, offen, orte = zustand
+        if boden[y, x] == ZIEL:
             wege = []
             while vorher[zustand] is not None:
                 zustand, aktion = vorher[zustand]
@@ -81,24 +91,24 @@ def plan(gitter, pos, schluessel=0):
         nachfolger = []
         for a, (dy, dx) in enumerate(RICHTUNG):
             ny, nx = y + dy, x + dx
-            t = g[ny, nx]
-            frei = t in (BODEN, ZIEL) or SCHLUESSEL <= t < SCHLUESSEL + 3
-            if TUER <= t < TUER + 3 and offen >> (t - TUER) & 1:
-                frei = True
-            if frei:
-                nachfolger.append((a, (ny, nx, halt, offen, genommen)))
-        t = g[y, x]
-        if SCHLUESSEL <= t < SCHLUESSEL + 3 and halt == 0 and not genommen >> (t - SCHLUESSEL) & 1:
-            farbe = t - SCHLUESSEL
-            nachfolger.append((4, (y, x, farbe + 1, offen, genommen | 1 << farbe)))
+            t = boden[ny, nx]
+            if t in (BODEN, ZIEL) or (TUER <= t < TUER + 3 and offen >> (t - TUER) & 1):
+                nachfolger.append((a, (ny, nx, halt, offen, orte)))
+        hier = y * n + x
+        if hier in orte:  # aufheben, dabei den gehaltenen Schlüssel hier ablegen
+            farbe = orte.index(hier)
+            neu = list(orte)
+            neu[farbe] = -1
+            if halt:
+                neu[halt - 1] = hier
+            nachfolger.append((4, (y, x, farbe + 1, offen, tuple(neu))))
         if halt:
             farbe = halt - 1
             for dy, dx in RICHTUNG:
-                if g[y + dy, x + dx] == TUER + farbe and not offen >> farbe & 1:
-                    nachfolger.append((5, (y, x, 0, offen | 1 << farbe, genommen)))
+                if boden[y + dy, x + dx] == TUER + farbe and not offen >> farbe & 1:
+                    nachfolger.append((5, (y, x, 0, offen | 1 << farbe, orte)))
                     break
         for a, neu in nachfolger:
-            # Ein genommener Schlüssel liegt nicht mehr da: auf seinem Feld ist dann einfach Boden.
             if neu not in vorher:
                 vorher[neu] = (zustand, a)
                 schlange.append(neu)
